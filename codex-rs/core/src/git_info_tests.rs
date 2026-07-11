@@ -522,6 +522,32 @@ async fn test_get_git_working_tree_state_clean_repo() {
 }
 
 #[tokio::test]
+async fn test_get_git_working_tree_state_identical_tree_keeps_untracked_files() {
+    let temp_dir = TempDir::new().expect("Failed to create temp dir");
+    let (repo_path, branch) = create_test_git_repo_with_remote(&temp_dir).await;
+
+    let remote_sha = Command::new("git")
+        .args(["rev-parse", &format!("origin/{branch}")])
+        .current_dir(&repo_path)
+        .output()
+        .await
+        .expect("Failed to rev-parse remote");
+    let remote_sha = String::from_utf8(remote_sha.stdout)
+        .unwrap()
+        .trim()
+        .to_string();
+
+    fs::write(repo_path.join("untracked.txt"), "new").unwrap();
+
+    let state = git_diff_to_remote(&repo_path)
+        .await
+        .expect("Should collect working tree state");
+    assert_eq!(state.sha, GitSha::new(&remote_sha));
+    assert!(state.diff.contains("untracked.txt"));
+    assert!(state.diff.contains("+new"));
+}
+
+#[tokio::test]
 async fn test_get_git_working_tree_state_with_changes() {
     let temp_dir = TempDir::new().expect("Failed to create temp dir");
     let (repo_path, branch) = create_test_git_repo_with_remote(&temp_dir).await;

@@ -393,6 +393,14 @@ pub async fn git_diff_to_remote(cwd: &Path) -> Option<GitDiffToRemote> {
     let remotes = get_git_remotes(cwd).await?;
     let branches = branch_ancestry(cwd).await?;
     let base_sha = find_closest_sha(cwd, &branches, &remotes).await?;
+    if head_and_base_tree_match(cwd, &base_sha).await == Some(true)
+        && status_has_changes(cwd).await == Some(false)
+    {
+        return Some(GitDiffToRemote {
+            sha: base_sha,
+            diff: String::new(),
+        });
+    }
     let diff = diff_against_sha(cwd, &base_sha).await?;
 
     Some(GitDiffToRemote {
@@ -801,6 +809,38 @@ async fn diff_against_sha(cwd: &Path, sha: &GitSha) -> Option<String> {
     }
 
     Some(diff)
+}
+
+async fn head_and_base_tree_match(cwd: &Path, base_sha: &GitSha) -> Option<bool> {
+    let head_tree = rev_parse(cwd, "HEAD^{tree}").await?;
+    let base_tree = rev_parse(cwd, &format!("{}^{{tree}}", base_sha.0)).await?;
+    Some(head_tree == base_tree)
+}
+
+async fn rev_parse(cwd: &Path, rev: &str) -> Option<String> {
+    let output = run_git_command_with_timeout(&["rev-parse", rev], cwd).await?;
+    if !output.status.success() {
+        return None;
+    }
+    let value = String::from_utf8(output.stdout).ok()?;
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_string())
+}
+
+async fn status_has_changes(cwd: &Path) -> Option<bool> {
+    let git = Path::new("git");
+    let fsmonitor = detect_local_fsmonitor_override(git, cwd).await;
+    let output = run_git_command_with_timeout_from(
+        git,
+        &["status", "--porcelain=v1", "--untracked-files=all"],
+        cwd,
+        fsmonitor,
+    )
+    .await?;
+    if !output.status.success() {
+        return None;
+    }
+    Some(!output.stdout.is_empty())
 }
 
 /// Resolve the path that should be used for trust checks. Similar to
