@@ -532,3 +532,24 @@ fn valid_inner_stage_modes_do_not_panic() {
         /*apply_seccomp_then_exec*/ true, /*use_legacy_landlock*/ false,
     );
 }
+
+#[test]
+fn codex_bwrap_cmdline_requires_argv0_marker() {
+    assert!(is_codex_bwrap_cmdline(&[
+        "bwrap".to_string(),
+        "--argv0".to_string(),
+        "codex-linux-sandbox".to_string(),
+        "--".to_string(),
+        "/path/to/codex-linux-sandbox".to_string(),
+    ]));
+    assert!(!is_codex_bwrap_cmdline(&[
+        "bwrap".to_string(),
+        "--".to_string(),
+        "/bin/sh".to_string(),
+    ]));
+    assert!(!is_codex_bwrap_cmdline(&[
+        "bwrap".to_string(),
+        "--argv0".to_string(),
+        "bash".to_string(),
+    ]));
+}
